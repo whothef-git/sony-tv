@@ -46,7 +46,7 @@
     <bool name="second_clock_enabled">true</bool>
 
     <!-- Only used for logs and accessibility; the screen shows the flag, not the name. -->
-    <string name="second_city_label" translatable="false">Makkah</string>
+    <string name="second_city_label" translatable="false">Madinah</string>
 
     <!-- IANA time zone id, e.g. America/Toronto, Europe/London, America/New_York, Asia/Dubai,
          Asia/Riyadh, Asia/Karachi, Asia/Kolkata. Daylight saving is handled automatically. -->
@@ -58,8 +58,8 @@
     <string name="second_flag" translatable="false">flag_sa</string>
 
     <!-- The second city's coordinates, for its weather only. -->
-    <string name="second_lat" translatable="false">21.4225</string>
-    <string name="second_lng" translatable="false">39.8262</string>
+    <string name="second_lat" translatable="false">24.4686</string>
+    <string name="second_lng" translatable="false">39.6142</string>
 
     <!-- ============================================================ weather -->
 

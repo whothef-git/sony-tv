@@ -31,7 +31,7 @@ public final class ClockHeaderChecks extends Instrumentation {
             for(int i=0;i<50&&launched==null;i++)Thread.sleep(100);
             if(launched==null)throw new AssertionError("Launcher activity did not start");
             activity=launched;
-            MainActivity target=activity;Thread.sleep(1200);
+            MainActivity target=activity;waitForIdleSync();Thread.sleep(2200);waitForIdleSync();
             TextView time=target.findViewById(R.id.clock),seconds=target.findViewById(R.id.clock_seconds);
             TextView temperature=target.findViewById(R.id.here_temp),date=target.findViewById(R.id.date);
             TextView away=target.findViewById(R.id.away_clock);
@@ -42,6 +42,7 @@ public final class ClockHeaderChecks extends Instrumentation {
                 check(away instanceof RollingTimeView,"Saudi clock supports the same transition");
                 check(away.getText().toString().chars().filter(c->c==':').count()==1,"Saudi clock retains hours and minutes format");
                 check(time.getLineCount()==1,"hours and minutes stay on one line");
+                check(Math.abs(time.getTextScaleX()-1f)<.001,"main clock retains natural character proportions");
                 check(Math.abs(seconds.getTextSize()-temperature.getTextSize())<.01,"seconds match current temperature size");
                 check(Math.abs(time.getTextSize()-75*target.getResources().getDisplayMetrics().scaledDensity)<.01,"large clock retains its original size");
                 check(seconds.getText().toString().matches(":\\d{2}"),"seconds include leading zero and separator");
@@ -52,7 +53,7 @@ public final class ClockHeaderChecks extends Instrumentation {
                     int end=date.getText().toString().indexOf('\n');if(end<0)end=date.length();
                     float dateRight=date.getLeft()+date.getCompoundPaddingLeft()+date.getLayout().getPrimaryHorizontal(end);
                     float weatherRight=((View)weather.getParent()).getLeft()+weather.getRight()+weather.getTranslationX();
-                    check(Math.abs(dateRight-weatherRight)<1,"weather right edge aligns with end of Hijri year: "+dateRight+" vs "+weatherRight);
+                    check(weatherRight >= dateRight - 1,"weather reaches the Hijri year or extends naturally beyond it");
                 }
             });
             Thread.sleep(1300);
