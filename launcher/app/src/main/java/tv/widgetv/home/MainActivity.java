@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         return getPackageName() + ".DEBUG_SKY";
     }
 
-    private enum Zone { TOP, TABS, DOCK, GRID, MENU, SMART, HADITH }
+    private enum Zone { TOP, TABS, DOCK, GRID, MENU, SMART, HADITH, FIXTURES }
 
     private ScrollView page;
     private FrameLayout content;
@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private WeatherAtmosphereView atmosphere, homeRain;
     private View prayerScreen;
     private SmartHomeView smartHome;
+    private FixturesView fixtures;
     private int tabIdx;
     private RecyclerView dockList, gridList;
     private TileAdapter dockAdapter, gridAdapter;
@@ -188,6 +189,7 @@ public class MainActivity extends Activity {
         homeRain = findViewById(R.id.home_rain);
         prayerScreen = findViewById(R.id.prayer_screen);
         smartHome = findViewById(R.id.smart_home_screen);
+        fixtures = findViewById(R.id.fixtures_screen);
         smartHome.setFocusCardsCallback(() -> focus(Zone.SMART, 0, false));
         pills = new ImageView[]{findViewById(R.id.btn_inputs), findViewById(R.id.btn_wifi),
                 findViewById(R.id.btn_settings)};
@@ -224,6 +226,7 @@ public class MainActivity extends Activity {
         if (zone == Zone.MENU) zone = Zone.TOP;
         if (zone == Zone.SMART) zone = Zone.TABS;
         if (zone == Zone.HADITH) zone = Zone.TABS;
+        if (zone == Zone.FIXTURES) zone = Zone.TABS;
         pillIdx = prefs.getInt("pill", 0);
         pendingPkg = prefs.getString("pkg", null);
 
@@ -258,6 +261,7 @@ public class MainActivity extends Activity {
         sky.setRunning(true);
         glass.setRunning(true);
         smartHome.setRunning(true);
+        fixtures.setRunning(true);
         atmosphere.setRunning(tabIdx == 2);
         homeRain.setRunning(tabIdx == 0);
         cacheWeatherLayers(tabIdx == 2);
@@ -287,6 +291,7 @@ public class MainActivity extends Activity {
         sky.setRunning(false);
         glass.setRunning(false);
         smartHome.setRunning(false);
+        fixtures.setRunning(false);
         atmosphere.setRunning(false);
         homeRain.setRunning(false);
         cacheWeatherLayers(false);
@@ -331,6 +336,7 @@ public class MainActivity extends Activity {
         verses.shutdown();
         verseArtwork.shutdown();
         smartHome.shutdown();
+        fixtures.shutdown();
         homeRain.shutdown();
     }
 
@@ -349,7 +355,7 @@ public class MainActivity extends Activity {
         boolean changed = previous != index;
         tabIdx = index;
         boolean smart = index == 3;
-        boolean hideApps = smart || index == 1 || index == 2;
+        boolean hideApps = smart || index == 1 || index == 2 || index == 4;
         // INVISIBLE retains all original bounds so switching pages cannot move the Home header.
         awayRow.setVisibility(smart || !cfg.secondEnabled ? View.INVISIBLE : View.VISIBLE);
         findViewById(R.id.dock_band).setVisibility(hideApps ? View.INVISIBLE : View.VISIBLE);
@@ -357,6 +363,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.apps_heading).setVisibility(hideApps ? View.INVISIBLE : View.VISIBLE);
         page.setDescendantFocusability(smart ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         smartHome.setScreenActive(smart);
+        fixtures.setScreenActive(index == 4);
         screenTabs.setState(index, zone == Zone.TABS);
         atmosphere.setScreenActive(index == 2, animate);
         homeRain.setScreenActive(index == 0, animate);
@@ -364,9 +371,11 @@ public class MainActivity extends Activity {
         atmosphere.setRunning(resumed && index == 2);
         cacheWeatherLayers(resumed && index == 2);
         if (index == 1) renderVerse();
-        View target = index == 1 ? prayerScreen : index == 2 ? forecastView : index == 3 ? smartHome : null;
+        View target = index == 1 ? prayerScreen : index == 2 ? forecastView : index == 3 ? smartHome : index == 4 ? fixtures : null;
         if (!animate) {
             prayerScreen.animate().cancel(); forecastView.animate().cancel();
+            fixtures.animate().cancel(); fixtures.setVisibility(index == 4 ? View.VISIBLE : View.GONE);
+            fixtures.setAlpha(1f); fixtures.setTranslationX(0);
             smartHome.animate().cancel(); smartHome.setVisibility(smart ? View.VISIBLE : View.GONE);
             smartHome.setAlpha(1f); smartHome.setTranslationX(0);
             prayerScreen.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
@@ -375,7 +384,7 @@ public class MainActivity extends Activity {
             prayerScreen.setTranslationX(0); forecastView.setTranslationX(0);
         } else if (changed) {
             float direction = index > previous ? 1f : -1f;
-            View outgoing = previous == 1 ? prayerScreen : previous == 2 ? forecastView : previous == 3 ? smartHome : null;
+            View outgoing = previous == 1 ? prayerScreen : previous == 2 ? forecastView : previous == 3 ? smartHome : previous == 4 ? fixtures : null;
             if (outgoing != null) {
                 outgoing.animate().cancel();
                 outgoing.animate().alpha(0f).translationX(-direction * dp(8)).setDuration(220)
@@ -660,6 +669,7 @@ public class MainActivity extends Activity {
                 // Back closes Inputs first; otherwise it returns to the Home screen.
                 if (!down && zone == Zone.MENU) { closeMenu(); return true; }
                 if (!down && zone == Zone.HADITH) { focus(Zone.TABS, 1, true); return true; }
+                if (!down && zone == Zone.FIXTURES) { focus(Zone.TABS, 4, true); return true; }
                 if (!down && tabIdx != 0) {
                     showScreen(0, true);
                     if (zone == Zone.TABS || zone == Zone.SMART) focus(Zone.TABS, 0, true);
@@ -685,6 +695,7 @@ public class MainActivity extends Activity {
                 else if (right) focus(Zone.TABS, (tabIdx + 1) % ScreenTabs.LABELS.length, true);
                 else if (up) focus(Zone.TOP, pillIdx, true);
                 else if (dn && tabIdx == 3) focus(Zone.SMART, 0, true);
+                else if (dn && tabIdx == 4) focus(Zone.FIXTURES, 0, true);
                 else if (dn && tabIdx == 1) break; // The complete hadith fits; no scroll zone.
                 else if (dn && tabIdx == 2) break; // Weather uses the dock area; never focus hidden apps.
                 else if (dn && dockN > 0) focus(Zone.DOCK, clamp(dockIdx, dockN), true);
@@ -695,6 +706,9 @@ public class MainActivity extends Activity {
                 break;
             case SMART:
                 if (smartHome.move(code)) focus(Zone.TABS, 3, true);
+                break;
+            case FIXTURES:
+                if (fixtures.move(code)) focus(Zone.TABS, 4, true);
                 break;
             case DOCK:
                 if (left && dockIdx > 0) focus(Zone.DOCK, dockIdx - 1, true);
@@ -722,6 +736,9 @@ public class MainActivity extends Activity {
 
     private void select() {
         switch (zone) {
+            case FIXTURES:
+                fixtures.select();
+                break;
             case SMART:
                 smartHome.openSelected();
                 break;
@@ -779,6 +796,7 @@ public class MainActivity extends Activity {
             case TOP: return pills[pillIdx];
             case TABS: return screenTabs;
             case SMART: return smartHome.selectedView();
+            case FIXTURES: return fixtures;
             case HADITH: return thoughtText;
             case DOCK: return dockList.getLayoutManager().findViewByPosition(dockIdx);
             case GRID: return gridList.getLayoutManager().findViewByPosition(gridIdx);
@@ -793,6 +811,9 @@ public class MainActivity extends Activity {
         switch (zone) {
             case HADITH:
                 thoughtTag.setAlpha(on ? 1f : .8f);
+                break;
+            case FIXTURES:
+                fixtures.setCardsFocused(on);
                 break;
             case SMART:
                 smartHome.setCardsFocused(on);
@@ -834,7 +855,6 @@ public class MainActivity extends Activity {
     }
 
     /** Re-place the ring after any layout pass (data loaded, SSID text width changed, menu shown). */
-    private String clockFitKey;
     private void onLayoutChanged() {
         float timeBaseline=clock.getTop()+clock.getBaseline();
         clockSeconds.setTranslationY(timeBaseline-clockSeconds.getTop()-clockSeconds.getBaseline());
@@ -844,19 +864,6 @@ public class MainActivity extends Activity {
             int end=date.getText().toString().indexOf('\n');
             if(end<0)end=date.length();
             float dateRight=date.getLeft()+date.getCompoundPaddingLeft()+date.getLayout().getPrimaryHorizontal(end);
-            // Fit fixed digit slots only when header content/font changes, never on a seconds tick.
-            String fitKey=date.getText().subSequence(0,end)+"|"+dateRight+"|"+clockSeconds.getWidth()
-                    +"|"+hereWeather.getWidth()+"|"+clock.getTextSize()+"|"+clock.getTypeface();
-            if(!fitKey.equals(clockFitKey)){
-                android.text.TextPaint measure=new android.text.TextPaint(clock.getPaint());
-                measure.setTextScaleX(1);
-                float natural=measure.measureText("88:88")+dp(2);
-                int available=Math.max(dp(100),(int)Math.floor(dateRight-clock.getLeft()-clockSeconds.getWidth()-hereWeather.getWidth()-dp(2)));
-                clockFitKey=fitKey;
-                clock.setTextScaleX(Math.min(1,(available-2)/Math.max(1,natural)));
-                ViewGroup.LayoutParams slot=clock.getLayoutParams();
-                if(slot.width!=available){slot.width=available;clock.setLayoutParams(slot);}
-            }
             float weatherRight=((View)hereWeather.getParent()).getLeft()+hereWeather.getRight();
             hereWeather.setTranslationX(Math.max(0,dateRight-weatherRight));
         }
@@ -877,6 +884,12 @@ public class MainActivity extends Activity {
             screenTabs.setLayoutParams(nav);
         }
         int screenTop = tabsTop + dp(52);
+        FrameLayout.LayoutParams fixturesLp = (FrameLayout.LayoutParams) fixtures.getLayoutParams();
+        int fixturesHeight = Math.max(dp(230), firstScreenH - screenTop - dp(18));
+        if (fixturesLp.topMargin != screenTop || fixturesLp.height != fixturesHeight) {
+            fixturesLp.topMargin = screenTop; fixturesLp.height = fixturesHeight;
+            fixtures.setLayoutParams(fixturesLp);
+        }
         FrameLayout.LayoutParams smartLp = (FrameLayout.LayoutParams) smartHome.getLayoutParams();
         int smartHeight = Math.max(dp(230), firstScreenH - screenTop - dp(18));
         if (smartLp.topMargin != screenTop || smartLp.height != smartHeight) {
@@ -1089,7 +1102,6 @@ public class MainActivity extends Activity {
         ViewGroup.LayoutParams secondsSlot=clockSeconds.getLayoutParams();
         secondsSlot.width=(int)Math.ceil(clockSeconds.getPaint().measureText(":88"))+dp(2);
         clockSeconds.setLayoutParams(secondsSlot);
-        clockFitKey=null;
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         awayClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, awayT[l]);
         awayTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1121,7 +1133,6 @@ public class MainActivity extends Activity {
     }
 
     private void applyClockFont() {
-        clockFitKey=null;
         clock.setEllipsize(null);
         clockSeconds.setEllipsize(null);
         boolean outfit = PrayerPrefs.clockFont(this) == 1;
@@ -1145,6 +1156,11 @@ public class MainActivity extends Activity {
         clock.setFontFeatureSettings("lnum, tnum");
         clockSeconds.setFontFeatureSettings("lnum, tnum");
         awayClock.setFontFeatureSettings("lnum, tnum");
+        // Reserve natural-width digit slots so changing the time cannot move the weather row.
+        clock.setTextScaleX(1f);
+        ViewGroup.LayoutParams clockSlot = clock.getLayoutParams();
+        clockSlot.width = (int) Math.ceil(clock.getPaint().measureText("88:88")) + dp(2);
+        clock.setLayoutParams(clockSlot);
     }
 
     /**
@@ -1250,7 +1266,7 @@ public class MainActivity extends Activity {
             android.graphics.Bitmap artwork=verseArtwork.get(entry);
             if(artwork==null){
                 shownVerseSlot=-1;
-                thoughtText.setText(verseArtwork.failed(entry)?"Paparan ayat Madani belum dapat dimuatkan. Sila semak sambungan Internet.":"Memuatkan paparan ayat Madani...");
+                thoughtText.setText(verseArtwork.failed(entry)?"Paparan ayat Al-Quran belum dapat dimuatkan. Sila semak sambungan Internet.":"Memuatkan paparan ayat Al-Quran...");
                 if(tabIdx==1)verseArtwork.maybeFetch(entry,()->{if(!isDestroyed()){shownVerseSlot=-1;renderVerse();}});
             }else if (slot != shownVerseSlot) {
                 int contentWidth=thoughtText.getWidth()-thoughtText.getPaddingLeft()-thoughtText.getPaddingRight();

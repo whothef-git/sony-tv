@@ -10,7 +10,7 @@ import android.view.animation.DecelerateInterpolator;
 
 /** MainActivity owns D-pad navigation; changing focus changes the page. */
 public final class ScreenTabs extends View {
-    static final String[] LABELS = {"Home", "Prayer Time", "Weather", "Smart Home"};
+    static final String[] LABELS = {"Home", "Prayer Time", "Weather", "Smart Home", "Fixtures"};
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final int FOCUS_GOLD = Lapis.GOLD_400;
     private final float d;
@@ -60,7 +60,7 @@ public final class ScreenTabs extends View {
                 (selected == 1 ? "SHAH ALAM · SGR01. " : "") +
                 (selected == 1 ? "Daily hadith fits on screen. Left or right to switch; Back for Home."
                         : selected == 2 ? "Read-only forecast. Left or right to switch; Back for Home."
-                        : "Left or right to switch; down for " + (selected==3?"devices.":"apps.")));
+                        : "Left or right to switch; down for " + (selected==4?"football fixtures and standings.":selected==3?"devices.":"apps.")));
         invalidate();
     }
     @Override protected void onDraw(Canvas c) {

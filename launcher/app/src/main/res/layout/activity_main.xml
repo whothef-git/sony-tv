@@ -249,6 +249,15 @@
                         android:layout_marginTop="210dp"
                         android:visibility="gone" />
 
+                    <tv.widgetv.home.FixturesView
+                        android:id="@+id/fixtures_screen"
+                        android:layout_width="match_parent"
+                        android:layout_height="300dp"
+                        android:layout_marginStart="56dp"
+                        android:layout_marginEnd="56dp"
+                        android:layout_marginTop="210dp"
+                        android:visibility="gone" />
+
                     <tv.widgetv.home.SmartHomeView
                         android:id="@+id/smart_home_screen"
                         android:layout_width="match_parent"

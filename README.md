@@ -2,7 +2,9 @@
 
 A calm, widget-first Android TV launcher with a living sky, local and world clocks, official JAKIM prayer times, Arabic Quran verses with Malay translation, expanded weather forecasts and integrated smart-home controls. Built on WidgeTV and customized for Sony BRAVIA.
 
-Use the TV remote to move between **Home**, **Prayer Time**, **Weather** and **Smart Home**. Screen-tab navigation wraps from the last tab to the first and back.
+Use the TV remote to move between **Home**, **Prayer Time**, **Weather**, **Smart Home** and **Fixtures**. Screen-tab navigation wraps from the last tab to the first and back.
+
+**Fixtures:** compact EPL matches and complete standings, with UEFA Champions League below through remote navigation. Live scores/results use ESPN's public feeds, with Malaysia kickoff times and visible refresh/cache status. See [Fixtures data, navigation and limitations](docs/fixtures.md). Existing recordings below predate this screen.
 
 **Current version:** v3.1 (`versionCode 14`). Adds medium-length ayah preference, a private current-artwork cache, a gentle verse fade, a 14sp preferred Malay translation size and stronger reference validation. Stable v3.0 remains the rollback build.
 
