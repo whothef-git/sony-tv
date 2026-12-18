@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        weather.setRunning(true);
         sky.setRunning(true);
         glass.setRunning(true);
         smartHome.setRunning(true);
@@ -284,6 +285,7 @@ public class MainActivity extends Activity {
         cancelAppHold();
         finishAppReorder(false);
         resumed = false;
+        weather.setRunning(false);
         main.removeCallbacks(secondTick);
         ((RollingTimeView)clock).setMotionEnabled(false);
         ((RollingTimeView)clockSeconds).setMotionEnabled(false);
@@ -1181,7 +1183,7 @@ public class MainActivity extends Activity {
     private void renderDateAndWeather() {
         if (day == null) return;
         Weather.City[] w = weather.current();
-        if (forecastView != null) forecastView.setWeather(w, weather.forecast(), weather.lastFetchFailed());
+        if (forecastView != null) forecastView.setWeather(weather.forecastCities(), weather.forecast(), weather.lastFetchFailed());
         if (atmosphere != null) atmosphere.setWeather(w == null ? null : w[0]);
         if (homeRain != null) homeRain.setWeather(w == null ? null : w[0]);
         cacheWeatherLayers(resumed && tabIdx == 2);
@@ -1393,6 +1395,7 @@ public class MainActivity extends Activity {
             : new NetworkWatcher();
 
     private final class NetworkWatcher extends ConnectivityManager.NetworkCallback {
+        private boolean validated;
         NetworkWatcher() {
             super();
         }
@@ -1405,10 +1408,14 @@ public class MainActivity extends Activity {
         @Override
         public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
             ssid.setText(networkLabel(caps));
+            boolean online=caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if(online&&!validated)weather.networkAvailable();
+            validated=online;
         }
 
         @Override
         public void onLost(Network network) {
+            validated=false;
             ssid.setText(R.string.offline);
         }
     }

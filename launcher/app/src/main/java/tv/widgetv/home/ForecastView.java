@@ -67,7 +67,7 @@ public final class ForecastView extends View {
         forecast = f;
         this.failed = failed;
         barGradW = -1; // force gradient rebuild on next draw
-        setContentDescription(current == null || f == null
+        setContentDescription(f!=null&&f.dailyOnly?"Shah Alam daily outlook from MET Malaysia. Hourly weather is temporarily unavailable.":current == null || f == null
                 ? "Weather forecast unavailable or loading"
                 : "Shah Alam. " + current.temp + "°. " + currentCondition(current));
         invalidate();
@@ -128,11 +128,11 @@ public final class ForecastView extends View {
         float w = getWidth() / d;
         float h = getHeight() / d;
 
-        if (current == null || forecast == null) {
+        if (forecast == null || (current == null && !forecast.dailyOnly)) {
             panel(canvas, 0, 0, w, h - 20, 14);
             bold(canvas, failed ? "Forecast unavailable" : "Loading forecast…",
                     w / 2, h / 2 - 4, 22, WHITE, Paint.Align.CENTER);
-            norm(canvas, failed ? "Check your connection. The launcher will retry automatically."
+            norm(canvas, failed ? "Weather services are temporarily unavailable. Retrying automatically."
                     : "Shah Alam · Open-Meteo",
                     w / 2, h / 2 + 20, 12, MUTED, Paint.Align.CENTER);
             canvas.restore(); return;
@@ -149,12 +149,19 @@ public final class ForecastView extends View {
         float heroR = 264f;
         panel(canvas, 0, 0, heroR, upperH, 14);
 
-        bold(canvas, "SHAH ALAM", 20, 26, 11, MUTED, Paint.Align.LEFT);
-        bold(canvas, current.temp + "°", 20, 72, 48, WHITE, Paint.Align.LEFT);
-        icon(canvas, current.code, current.day, heroR - 90, 38, 46);
-        norm(canvas, currentCondition(current), 20, 94, 13, MUTED_LT, Paint.Align.LEFT);
-        norm(canvas, "H: " + current.max + "°   L: " + current.min + "°",
-                20, 112, 11, MUTED, Paint.Align.LEFT);
+        bold(canvas, "SHAH ALAM"+(forecast.dailyOnly?" · DAILY OUTLOOK":forecast.saved?" · SAVED":""), 20, 26, 11, MUTED, Paint.Align.LEFT);
+        if(forecast.dailyOnly){
+            Weather.Day today=forecast.days.get(0);
+            bold(canvas,today.min+"°–"+today.max+"°",20,72,32,WHITE,Paint.Align.LEFT);
+            if(today.code>=0)icon(canvas,today.code,true,heroR-90,38,46);
+            norm(canvas,DailyWeatherFallback.label(today.code),20,94,13,MUTED_LT,Paint.Align.LEFT);
+            norm(canvas,"Daily forecast · low / high",20,112,10,MUTED,Paint.Align.LEFT);
+        }else{
+            bold(canvas, current.temp + "°", 20, 72, 48, WHITE, Paint.Align.LEFT);
+            icon(canvas, current.code, current.day, heroR - 90, 38, 46);
+            norm(canvas, currentCondition(current), 20, 94, 13, MUTED_LT, Paint.Align.LEFT);
+            norm(canvas, "H: " + current.max + "°   L: " + current.min + "°",20,112,11,MUTED,Paint.Align.LEFT);
+        }
 
         // Metric chips
         float cY1 = 124, cY2 = 160;
@@ -171,7 +178,7 @@ public final class ForecastView extends View {
         float p3L = p2R + 7, p3R = heroR - 20;
         chip(canvas, p3L, cY1, p3R, cY2);
         bold(canvas, "NEXT RAIN", (p3L + p3R) / 2, cY1 + 13, 8.5f, 0xFF8EAAC5, Paint.Align.CENTER);
-        String nextRain = current.radarRain ? "Nearby" : WeatherAtmosphereView.rainCode(current.code) ? "Now"
+        String nextRain = forecast.dailyOnly ? "—" : current.radarRain ? "Nearby" : WeatherAtmosphereView.rainCode(current.code) ? "Now"
                 : !forecast.rainTimingAvailable ? "—" : forecast.nextRain > 0 ? "~" + eventTime(forecast.nextRain) : "None 24h";
         bold(canvas, nextRain, (p3L + p3R) / 2, cY2 - 7, 10, WHITE, Paint.Align.CENTER);
 
@@ -180,6 +187,17 @@ public final class ForecastView extends View {
         panel(canvas, hL, 0, w, upperH, 14);
 
         List<Weather.Hour> hrs = forecast.hours;
+        if(forecast.dailyOnly){
+            bold(canvas,"HOURLY FORECAST TEMPORARILY UNAVAILABLE",hL+18,25,10,MUTED,Paint.Align.LEFT);
+            norm(canvas,"Today's daily outlook",hL+18,48,12,WHITE,Paint.Align.LEFT);
+            String[] periods={"Morning","Afternoon","Night"};float cell=(w-hL-28)/3;
+            for(int i=0;i<3;i++){
+                float cx=hL+14+cell*(i+.5f);int code=forecast.periodCodes==null?-2:forecast.periodCodes[i];
+                bold(canvas,periods[i],cx,82,12,WHITE,Paint.Align.CENTER);
+                if(code>=0)icon(canvas,code,i!=2,cx-15,96,30);
+                norm(canvas,DailyWeatherFallback.shortLabel(code),cx,151,11,MUTED_LT,Paint.Align.CENTER);
+            }
+        }else{
         int nH = Math.min(8, hrs.size());
         bold(canvas, "HOURLY FORECAST", hL + 18, 25, 10, MUTED, Paint.Align.LEFT);
         norm(canvas, "Next " + nH + " hours", w - 18, 25, 11, MUTED, Paint.Align.RIGHT);
@@ -205,6 +223,7 @@ public final class ForecastView extends View {
                     cx, 177, 10, MUTED_LT, Paint.Align.CENTER);
         }
 
+        }
         // ── 5-day strip ───────────────────────────────────────────────────
         panel(canvas, 0, lowerT, w, lowerB, 14);
 
@@ -243,8 +262,8 @@ public final class ForecastView extends View {
             bold(canvas, dayName,  dl, lowerT + 38, 13, WHITE, Paint.Align.LEFT);
             norm(canvas, dateStr,  dr, lowerT + 38, 10, MUTED, Paint.Align.RIGHT);
 
-            icon(canvas, day.code, true, dl, lowerT + 47, 20);
-            norm(canvas, condition(day.code), dl + 26, lowerT + 62, 11, MUTED_LT, Paint.Align.LEFT);
+            if(day.code>=0)icon(canvas, day.code, true, dl, lowerT + 47, 20);
+            norm(canvas, forecast.dailyOnly?DailyWeatherFallback.shortLabel(day.code):condition(day.code), dl + (day.code>=0?26:0), lowerT + 62, 11, MUTED_LT, Paint.Align.LEFT);
 
             if (day.rainMax > 0)
                 bold(canvas, day.rainMax + "%", dr, lowerT + 62, 10, RAIN_COLOR, Paint.Align.RIGHT);
@@ -277,7 +296,7 @@ public final class ForecastView extends View {
         String at = Instant.ofEpochMilli(forecast.updated)
                 .atZone(JakimProvider.MALAYSIA)
                 .format(DateTimeFormatter.ofPattern("HH:mm", Locale.UK));
-        norm(canvas, (failed ? "Saved forecast · " : "") + "Updated " + at + " · Open-Meteo" + (current.radarRain ? " · RainViewer radar" : ""),
+        norm(canvas, (forecast.saved ? "Saved forecast · " : "") + "Updated " + at + " · "+forecast.source + (current!=null&&current.radarRain&&!forecast.dailyOnly ? " · RainViewer radar" : ""),
                 w / 2, footerY, 10, MUTED, Paint.Align.CENTER);
 
         canvas.restore();
