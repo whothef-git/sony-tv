@@ -713,8 +713,8 @@ public class MainActivity extends Activity {
                 if (fixtures.move(code)) focus(Zone.TABS, 4, true);
                 break;
             case DOCK:
-                if (left && dockIdx > 0) focus(Zone.DOCK, dockIdx - 1, true);
-                else if (right && dockIdx < dockN - 1) focus(Zone.DOCK, dockIdx + 1, true);
+                if (left && dockN > 0) focus(Zone.DOCK, (dockIdx + dockN - 1) % dockN, true);
+                else if (right && dockN > 0) focus(Zone.DOCK, (dockIdx + 1) % dockN, true);
                 else if (up) focus(Zone.TABS, tabIdx, true);
                 else if (dn && gridN > 0) focus(Zone.GRID, Math.min(dockIdx, gridN - 1), true);
                 break;
