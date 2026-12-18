@@ -12,6 +12,8 @@ Use the TV remote to move between **Home**, **Prayer Time**, **Weather**, **Smar
 
 ## What's new in v3.1
 
+- **Weather outage recovery:** automatic bounded retries, labelled saved forecasts and an official MET Malaysia daily-outlook fallback when Open-Meteo is unreachable. [Recovery behaviour and limitations](docs/weather-recovery.md).
+
 - **More readable Quran card:** bounded medium-length selection, 14sp preferred translation with fit fallback, and one 220ms fade when the displayed prayer interval changes.
 - **Offline current artwork:** one replaceable image in Android private cache, reloaded after app restart; Clear cache removes it safely. No Quran collection is bundled.
 - **Reference consistency:** global verse ID is checked against all 114 chapter lengths before pairing Arabic artwork and Malay translation. This validates references, not the correctness of the provider's text.

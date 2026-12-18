@@ -24,14 +24,16 @@ import java.util.concurrent.Executors;
  * Current weather and today's high/low from Open-Meteo, with a local RainViewer rain check.
  * One Open-Meteo request covers the prayer city and, when enabled, the second city.
  * MainActivity calls maybeFetch() only while it is resumed (onResume and the minute tick, whose receiver
- * is registered only while resumed), so nothing is fetched while another app is in front. No retries,
- * alarms or services: a failed fetch is tried again at a later stale check (at most every 10 minutes).
+ * is registered only while resumed). Bounded recovery retries stop when the activity pauses.
+ * A MET Malaysia daily fallback keeps the forecast page useful during a primary-provider outage.
  * The last result is cached in SharedPreferences together with the URL it came from, so editing the
  * cities or units in config.xml never shows the old cities' numbers.
  */
 final class Weather {
+    interface Transport {String get(String url,int limit)throws Exception;}
     private static final String TAG = Config.TAG;
     private static final long STALE_MS = 10 * 60_000L, HIDE_MS = 3 * 60 * 60_000L, RETRY_GAP_MS = 10 * 60_000L;
+    private static final long SAVED_MS=24*60*60_000L;
 
     /** One city's reading, in the configured units. */
     static final class City {
@@ -89,9 +91,17 @@ final class Weather {
         final List<Day> days = new ArrayList<>();
         long updated, sunrise, sunset, nextRain;
         boolean rainTimingAvailable;
+        String source="Open-Meteo";
+        boolean dailyOnly,saved;
+        int[] periodCodes;
     }
 
     private final SharedPreferences prefs;
+    private final SharedPreferences fallbackPrefs;
+    private final Transport transport;
+    private final boolean radarEnabled;
+    private final String cityLabel, fallbackUrl;
+    private final boolean fahrenheit;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final boolean enabled;
@@ -102,12 +112,23 @@ final class Weather {
     private long radarRainAt, lastRadarAttempt = -RETRY_GAP_MS;
     private boolean radarInFlight;
     private boolean inFlight;
-    private long lastAttempt;
     private boolean failed;
+    private boolean running,closed;
+    private int failures;
+    private long nextAttempt, fallbackDue;
+    private Runnable onChanged=()->{};
+    private final Runnable retry=()->maybeFetch(false,onChanged);
 
     Weather(Context c) {
-        prefs = c.getSharedPreferences("weather", Context.MODE_PRIVATE);
+        this(c,c.getSharedPreferences("weather",Context.MODE_PRIVATE),c.getSharedPreferences("weather_daily_fallback",Context.MODE_PRIVATE),Weather::download,true);
+    }
+    Weather(Context c,SharedPreferences primary,SharedPreferences fallback,Transport transport,boolean radarEnabled){
+        prefs=primary;fallbackPrefs=fallback;this.transport=transport;this.radarEnabled=radarEnabled;
         Config cfg = Config.get(c);
+        cityLabel=cfg.cityLabel;
+        fahrenheit="fahrenheit".equals(cfg.weatherUnits);
+        fallbackUrl="https://api.data.gov.my/weather/forecast?contains="+android.net.Uri.encode(cityLabel)
+                +"@location__location_name&limit=10";
         enabled = cfg.weatherEnabled;
         cities = cfg.secondEnabled ? 2 : 1;
         radarLatitude = coord(cfg.lat);
@@ -130,9 +151,16 @@ final class Weather {
      * fetched for the current config, or older than 3 hours (hidden).
      */
     City[] current() {
+        return readCities(HIDE_MS);
+    }
+
+    /** Saved temperatures are restricted to the labelled forecast page, never Home's live header. */
+    City[] forecastCities(){return readCities(SAVED_MS);}
+
+    private City[] readCities(long maxAge) {
         if (!enabled || !url.equals(prefs.getString("url", ""))) return null;
         long at = prefs.getLong("at", 0);
-        if (at == 0 || System.currentTimeMillis() - at > HIDE_MS) return null;
+        if (at == 0 || System.currentTimeMillis() < at || System.currentTimeMillis() - at > maxAge) return null;
         City[] out = new City[cities];
         for (int i = 0; i < cities; i++) {
             out[i] = new City(prefs.getInt("t" + i, 0), prefs.getInt("c" + i, 0), prefs.getBoolean("d" + i, true),
@@ -154,11 +182,23 @@ final class Weather {
     boolean lastFetchFailed() { return failed; }
 
     Forecast forecast() {
-        if (current() == null) return null;
-        try { return parseForecast(new JSONObject(prefs.getString("forecast", "")),
-                System.currentTimeMillis(), prefs.getLong("at", 0)); }
-        catch (Exception ex) { return null; }
+        if(!enabled)return null;
+        long now=System.currentTimeMillis(),at=prefs.getLong("at",0);Forecast saved=null;
+        if(readCities(SAVED_MS)!=null)try{
+            saved=parseForecast(new JSONObject(prefs.getString("forecast","")),now,at);
+            saved.saved=failed||now-at>=STALE_MS;
+            if(now-at<=HIDE_MS)return saved;
+        }catch(Exception ignored){}
+        long fallbackAt=fallbackPrefs.getLong("at",0);
+        if(fallbackUrl.equals(fallbackPrefs.getString("url",""))&&fallbackAt>0&&now>=fallbackAt&&now-fallbackAt<=SAVED_MS)try{
+            return DailyWeatherFallback.parse(new JSONArray(fallbackPrefs.getString("json","")),cityLabel,now,fallbackAt,fahrenheit);
+        }catch(Exception ignored){}
+        return saved;
     }
+
+    static long retryDelay(int failures){return failures<=1?30_000:failures==2?60_000:failures==3?120_000:300_000;}
+    void setRunning(boolean value){running=value;main.removeCallbacks(retry);}
+    void networkAvailable(){if(!closed&&running&&!inFlight){nextAttempt=0;maybeFetch(false,onChanged);}}
 
     static Forecast parseForecast(JSONObject json, long now, long updated) throws Exception {
         Forecast out = new Forecast();
@@ -222,33 +262,42 @@ final class Weather {
         return Double.isFinite(value) ? (int) Math.round(value) : Integer.MIN_VALUE;
     }
 
-    /** Fetch if the cache is at least 10 minutes old (or force); onDone runs on the main thread after a success. */
+    /** Refresh every ten minutes; failures retry after 30s, 60s, 120s, then at most every five minutes. */
     void maybeFetch(boolean force, Runnable onDone) {
-        if (!enabled) return;
+        if (!enabled||closed) return;
+        onChanged=onDone;
         long now = System.currentTimeMillis();
+        long elapsedNow=SystemClock.elapsedRealtime();
         boolean stale = !url.equals(prefs.getString("url", "")) || now - prefs.getLong("at", 0) >= STALE_MS;
-        if (!inFlight && (force || (stale && now - lastAttempt >= RETRY_GAP_MS))) {
+        if (!inFlight && (force || (stale && elapsedNow>=nextAttempt))) {
             inFlight = true;
-            lastAttempt = now;
             Log.i(TAG, "weather: fetch start" + (force ? " (forced)" : ""));
             net.execute(() -> {
                 boolean ok = fetch();
+                if(!ok)fetchDailyFallback();
                 main.post(() -> {
+                    if(closed)return;
                     inFlight = false;
                     failed = !ok;
+                    failures=ok?0:failures+1;
+                    long delay=ok?STALE_MS:retryDelay(failures);
+                    nextAttempt=SystemClock.elapsedRealtime()+delay;
+                    Log.i(TAG,"weather: next attempt in "+delay/1000+"s");
+                    main.removeCallbacks(retry);if(running)main.postDelayed(retry,delay);
                     onDone.run();
                 });
             });
         }
 
         long elapsed = SystemClock.elapsedRealtime();
-        if (radarInFlight || elapsed - lastRadarAttempt < RETRY_GAP_MS) return;
+        if (!radarEnabled || radarInFlight || elapsed - lastRadarAttempt < RETRY_GAP_MS) return;
         radarInFlight = true;
         lastRadarAttempt = elapsed;
         net.execute(() -> {
             long frame = LocalRainRadar.fetch(radarLatitude, radarLongitude);
             Log.i(TAG, frame == 0 ? "weather radar: no fresh rain signal" : "weather radar: rain nearby");
             main.post(() -> {
+                if(closed)return;
                 radarInFlight = false;
                 if (radarRainAt != frame) {
                     radarRainAt = frame;
@@ -258,24 +307,41 @@ final class Weather {
         });
     }
 
+    private void fetchDailyFallback(){
+        long now=System.currentTimeMillis();
+        // This feed updates daily. Reuse it across retries and restarts rather than hammering it.
+        long at=fallbackPrefs.getLong("at",0);
+        if(fallbackUrl.equals(fallbackPrefs.getString("url",""))&&now>=at&&now-at<30*60_000L)return;
+        if(now<fallbackDue)return;
+        fallbackDue=now+5*60_000L;
+        try{
+            JSONArray rows=new JSONArray(transport.get(fallbackUrl,256*1024));
+            DailyWeatherFallback.parse(rows,cityLabel,now,now,fahrenheit);
+            fallbackPrefs.edit().putString("url",fallbackUrl).putString("json",rows.toString()).putLong("at",now).apply();
+            Log.i(TAG,"weather: MET Malaysia daily fallback ready");
+        }catch(Exception e){Log.w(TAG,"weather: daily fallback unavailable: "+e.getClass().getSimpleName());}
+    }
+
+    static String download(String url,int limit)throws Exception{
+        HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
+        try{
+            conn.setConnectTimeout(12_000);conn.setReadTimeout(12_000);conn.setUseCaches(false);
+            conn.setRequestProperty("Accept","application/json");
+            conn.setRequestProperty("User-Agent","Octahedron/3.1 (https://github.com/whothef-git/sony-tv)");
+            int status=conn.getResponseCode();if(status!=200)throw new java.io.IOException("HTTP "+status);
+            try(InputStream in=conn.getInputStream();ByteArrayOutputStream body=new ByteArrayOutputStream()){
+                byte[] b=new byte[8192];int n;
+                while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new java.io.IOException("Cancelled");
+                    if(body.size()+n>limit)throw new java.io.IOException("Response too large");body.write(b,0,n);}
+                return body.toString("UTF-8");
+            }
+        }finally{conn.disconnect();}
+    }
+
     private boolean fetch() {
-        HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(10_000);
-            conn.setReadTimeout(10_000);
-            conn.setUseCaches(false);
-            if (conn.getResponseCode() != 200) {
-                Log.w(TAG, "weather: HTTP " + conn.getResponseCode());
-                return false;
-            }
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            try (InputStream in = conn.getInputStream()) {
-                byte[] buf = new byte[4096];
-                for (int n; (n = in.read(buf)) > 0; ) body.write(buf, 0, n);
-            }
             // Open-Meteo answers one location with an object and several with an array.
-            String json = body.toString("UTF-8").trim();
+            String json = transport.get(url,2*1024*1024).trim();
             JSONArray arr = json.startsWith("[") ? new JSONArray(json) : new JSONArray().put(new JSONObject(json));
             parseForecast(arr.getJSONObject(0), System.currentTimeMillis(), System.currentTimeMillis());
             SharedPreferences.Editor e = prefs.edit().clear();
@@ -305,8 +371,6 @@ final class Weather {
         } catch (Exception ex) {
             Log.w(TAG, "weather: fetch failed: " + ex);
             return false;
-        } finally {
-            if (conn != null) conn.disconnect();
         }
     }
 
@@ -324,6 +388,7 @@ final class Weather {
     }
 
     void shutdown() {
+        closed=true;running=false;main.removeCallbacksAndMessages(null);onChanged=()->{};
         net.shutdownNow();
     }
 }
